@@ -98,6 +98,19 @@ h2 .count { color: var(--muted); font-weight: 400; font-size: .85rem; margin-lef
   margin-right: 6px;
 }
 
+.disclaimer {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--blue);
+  background: var(--card);
+  border-radius: 0 8px 8px 0;
+  font-size: .84rem;
+  line-height: 1.65;
+}
+.disclaimer strong { display: block; margin-bottom: 6px; color: var(--ink); }
+.disclaimer p { margin: 6px 0; color: var(--muted); }
+.disclaimer p:last-child { margin-bottom: 0; }
+
 .post {
   display: block;
   padding: 14px 0;
@@ -167,6 +180,14 @@ footer {
       <div class="tags">
         <span class="tag">ROM</span>
         <span class="tag">BIOS</span>
+      </div>
+      <div class="disclaimer">
+        <strong>关于 ROM 的版权</strong>
+        <p>本仓库中的文件均为各自权利人的财产，出于<strong>历史保存与兼容性研究</strong>的目的在此提供，
+           不代表授权分发。各文件版权归其原始权利人之所有。</p>
+        <p>LegendBox 本体以 GPLv2 或更高版本发布，但<strong>该许可证不涵盖 ROM 内容</strong>。
+           请仅在你所在司法管辖区法律允许的范围内使用；如需商业使用或再分发，请自行联系权利人取得授权。</p>
+        <p>如果你是权利持有人并希望移除某个文件，请在本仓库开一个 issue，我们会尽快处理。</p>
       </div>
     </div>
 
