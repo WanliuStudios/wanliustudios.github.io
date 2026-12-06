@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WanliuStudios — 想到啥做啥</title>
+<meta name="description" content="WanliuStudios 是一个什么都做的开源组织，主力项目是 LEGEND 机器模拟器 LegendBox。">
+<link rel="icon" href="assets/avatar.png">
+<style>
+:root {
+  --blue: #1E6FD9;
+  --ink: #16181d;
+  --muted: #6b7280;
+  --bg: #ffffff;
+  --card: #f7f8fa;
+  --line: #e5e7eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8eaf0;
+    --muted: #9aa3b2;
+    --bg: #0f1115;
+    --card: #181b21;
+    --line: #262a32;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC",
+               "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+
+.banner {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  padding-top: 32px;
+}
+
+header .lede {
+  text-align: center;
+  padding: 28px 0 8px;
+}
+header .lede h1 {
+  font-size: 1.5rem;
+  margin: 0 0 6px;
+  letter-spacing: .02em;
+}
+header .lede p { margin: 0; color: var(--muted); font-size: .95rem; }
+header .links {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 18px 0 0;
+  font-size: .93rem;
+}
+
+section { margin: 54px 0; }
+h2 {
+  font-size: 1.15rem;
+  margin: 0 0 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+h2 .count { color: var(--muted); font-weight: 400; font-size: .85rem; margin-left: 8px; }
+
+.projects { display: grid; gap: 14px; }
+.project {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.project h3 { margin: 0 0 6px; font-size: 1rem; }
+.project h3 a { color: var(--ink); }
+.project h3 a:hover { color: var(--blue); }
+.project p { margin: 0; color: var(--muted); font-size: .9rem; }
+.project .tags { margin-top: 10px; }
+.tag {
+  display: inline-block;
+  font-size: .76rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  margin-right: 6px;
+}
+
+.post {
+  display: block;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.post:last-child { border-bottom: none; }
+.post .date {
+  font-size: .8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.post h3 { margin: 4px 0 0; font-size: 1rem; font-weight: 600; }
+.post h3 a { color: var(--ink); }
+.post h3 a:hover { color: var(--blue); }
+
+footer {
+  margin-top: 64px;
+  padding: 28px 0 48px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .85rem;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header>
+  <img class="banner" src="assets/banner.png" alt="WANLIU Ɔ STUDIOS">
+  <div class="lede">
+    <h1>WanliuStudios</h1>
+    <p>想到啥做啥。Anything goes — we build whatever seems interesting, one idea at a time.</p>
+    <div class="links">
+      <a href="https://github.com/WanliuStudios">GitHub</a>
+      <a href="#projects">项目</a>
+      <a href="#posts">文章</a>
+      <a href="https://github.com/WanliuStudios/LegendBox">LegendBox</a>
+      <a href="https://github.com/WanliuStudios/LegendBox-roms">ROM 仓库</a>
+    </div>
+  </div>
+</header>
+
+<section id="projects">
+  <h2>项目 <span class="count">Projects</span></h2>
+  <div class="projects">
+
+    <div class="project">
+      <h3><a href="https://github.com/WanliuStudios/LegendBox">LegendBox</a></h3>
+      <p>专为 LEGEND 机器（联想启用 Lenovo 之前的品牌）打造的低层 PC 模拟器，基于 86Box。
+         支持 Intel Pentium III 与 Pentium 4 (Willamette) 系列。</p>
+      <div class="tags">
+        <span class="tag">C</span>
+        <span class="tag">Qt</span>
+        <span class="tag">GPLv2+</span>
+        <span class="tag">x86 Emulator</span>
+      </div>
+    </div>
+
+    <div class="project">
+      <h3><a href="https://github.com/WanliuStudios/LegendBox-roms">LegendBox-roms</a></h3>
+      <p>LegendBox 运行所需的 ROM 集合，按机型与设备分目录组织，可直接 clone 到
+         <code>roms/</code> 目录使用。</p>
+      <div class="tags">
+        <span class="tag">ROM</span>
+        <span class="tag">BIOS</span>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section id="posts">
+  <h2>文章 <span class="count">Posts</span></h2>
+  <a class="post" href="posts/legend-bios-imd.html">
+    <div class="date">2026-12-06</div>
+    <h3>LEGEND BIOS 的 IMD$ 封装</h3>
+  </a>
+  <a class="post" href="posts/first-legacy-machine.html">
+    <div class="date">2026-12-06</div>
+    <h3>第一台跑起来的 LEGEND 机型</h3>
+  </a>
+</section>
+
+<footer>
+  WanliuStudios · 想到啥做啥 · 本站由 GitHub Pages 托管
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LEGEND BIOS 的 IMD$ 封装 — WanliuStudios</title>
+
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>LEGEND BIOS 的 IMD$ 封装</h1>
+<div class="meta">2026-12-06 · LegendBox 开发笔记</div>
+
+<p>LegendBox 的目标是模拟 LEGEND 品牌的机器——那是联想在启用 Lenovo 这个名字之前用的品牌。
+要跑起来，第一步得先让 BIOS 认得出这块板子。而 LEGEND 的 BIOS 和普通零售 BIOS 长得不太一样。</p>
+
+<h2>两个世界</h2>
+
+<p>手上有一份 <code>6iwmi.bin</code>，来自「联想开天 2080」，主板是技嘉代工的 GA-6IWMI，
+i810T 芯片组，Socket 370。512 KB，看起来是标准的 Award BIOS 镜像。</p>
+
+<p>但把它丢进 86Box 对应的机型里，POST 卡停在 <code>C5</code>，再也没有下一行。</p>
+
+<p>对照组是一个 QDI 的零售 BIOS（<code>P2_V23.BIN</code>，256 KB），同厂同代，
+丢进去直接跑完了整个 POST，屏幕亮得干干净净。</p>
+
+<h2>差在哪</h2>
+
+<p>把两个文件的头部按字节排出来对比：</p>
+
+<pre><code>P2_V23.BIN（QDI 零售，能跑）
+  0x000  24 0b 2d 6c 68 35 2d 19 34 01 00 00 00 02 00 00
+  0x013  "P2_V20I.BIN"          ← 内部文件名
+  0x020  压缩数据...
+
+6iwmi.bin（LEGEND，卡死）
+  0x000  49 4d 44 24 20 00 51 00 4b 00 00 14 00 00 01 02   "IMD$" ...
+  0x01E  "Award Software International, Inc."
+  0x049  "08/21/2002"
+  0x070  "LEGEND Dragon"        ← OEM 品牌标识
+  0x098  "Gigabyte Technology Co., LTD"
+  0x0BA  "6IWMI"
+</code></pre>
+
+<p>普通 BIOS 从头就是压缩块。LEGEND 的这份前面多了 128 KB 的 OEM 头，
+以 <code>IMD$</code> 开头，写着品牌、主板厂、型号、日期。</p>
+
+<h2>真正的 BIOS 在哪里</h2>
+
+<p>扫字符串能把它后面整个结构还原出来：</p>
+
+<table>
+<tr><th>偏移</th><th>内容</th></tr>
+<tr><td><code>0x00000</code></td><td><code>IMD$</code> OEM 头（含 LEGEND Dragon 签名）</td></tr>
+<tr><td><code>0x20000</code></td><td>Award 压缩 BIOS 起点 + 内部名 <code>6IWMI_L.BIN</code></td></tr>
+<tr><td><code>0x341AF</code></td><td><code>awardext.rom</code></td></tr>
+<tr><td><code>0x3BFF2</code></td><td><code>CPUCODE.BIN</code></td></tr>
+<tr><td><code>0x3DB47</code></td><td><code>ACPITBL.BIN</code></td></tr>
+<tr><td><code>0x3F1E1</code></td><td><code>AwardBmp.bmp</code> 开机图</td></tr>
+<tr><td><code>0x4FD07</code></td><td><code>legend.bmp</code></td></tr>
+<tr><td><code>0x6F252</code></td><td><code>Award Decompression Bios =</code> 解压器</td></tr>
+<tr><td><code>0x7E000</code></td><td>Award BootBlock</td></tr>
+<tr><td><code>0x7FFF0</code></td><td><code>JMP FAR F000:E05B</code> 复位跳转</td></tr>
+</table>
+
+<p><code>0x20000</code> 那段的头几个字节是 <code>24 de 2d 6c 68 35 2d</code>，
+和零售版 <code>24 0b 2d 6c 68 35 2d</code> 几乎是同一个模子——
+说明主板部分就是一个标准 Award 块，只是前面套了层壳。</p>
+
+<h2>验证这条路</h2>
+
+<p>后来拿另一份 LEGEND BIOS 做了实验：</p>
+
+<table>
+<tr><th>文件</th><th>LEGEND 签名</th><th>结果</th></tr>
+<tr><td><code>l-i845q.bin</code>（512 KB）</td><td><code>Legend QDI.PLATINIX-8</code></td><td>完整 POST，屏幕正常 ✅</td></tr>
+<tr><td><code>6iwmi.bin</code>（512 KB）</td><td><code>LEGEND Dragon</code></td><td>停在 C5 ❌</td></tr>
+<tr><td><code>l-i845q.bin</code> 截尾 256 KB</td><td>—</td><td>BootBlock，checksum 错 ❌</td></tr>
+</table>
+
+<p>结论很直接：<strong><code>IMD$</code> 格式本身没问题，完整加载 512 KB 就能跑。</strong>
+先前的失败是因为截断了镜像，把 BootBlock 切掉了。</p>
+
+<blockquote>所以 <code>6iwmi.bin</code> 卡在 C5，不是 BIOS 的锅——
+   是 i810 芯片组那套实现还不对。</blockquote>
+
+<h2>剩下的问题</h2>
+
+<p><code>src/chipset/intel_810.c</code> 是从 i815EP 移植过来的，
+结构体都还叫 <code>intel_815ep_t</code>。i815 的 PAM 寄存器在
+<code>0x59-0x5D</code>，而真正的 i810 GMCH 把它放在 <code>0x51</code>。
+BIOS 往 <code>0x51</code> 写 PAM 的时候，代码当成了 AGP 控制位。</p>
+
+<p>这段需要照 Intel 82810 Datasheet（Order 290656-002）重写，
+不是改两行能糊过去的。等下次开工。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
