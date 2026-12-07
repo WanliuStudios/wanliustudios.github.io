@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>从 PCBox 到 LegendBox — WanliuStudios</title>
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>从 PCBox 到 LegendBox</h1>
+<div class="meta">2026-12-07 · 项目缘起</div>
+
+<p>这个项目一开始不叫 LegendBox。它叫 PCBox，是从 86Box 分出来的一个分支，
+加上了 Pentium III 和 Socket 423/478 的机型支持——把 86Box 的时代往后推了五年。</p>
+
+<p>改名是在一次深夜。当时在想：<strong>既然这个分支做的是更晚的机器，为什么还要叫
+一个通用的名字？</strong> 86Box 覆盖 1981 到 1998 那一段；1998 之后是谁的天下？
+在中国，是 LEGEND。</p>
+
+<h2>LEGEND 是什么</h2>
+
+<p>联想在 2003 年启用 Lenovo 这个名字之前，品牌叫 LEGEND（中文「联想」）。
+1984 年成立，1988 年开始用 Legend 这个英文名，1990 年推出第一台自主品牌电脑「联想 286」。</p>
+
+<p>那批机器用的是 IBM PC 兼容的架构，芯片组从 440BX 到 i810、i845 一路过来。
+它们的 BIOS 里有个很特殊的标记——<code>LEGEND Dragon</code>，是联想给 OEM BIOS 打的
+SLP（System Locked Preinstallation）标识。</p>
+
+<blockquote>这个字符串成了 LegendBox 判断「这是不是一台 LEGEND 机器」的凭据。</blockquote>
+
+<h2>改名之后</h2>
+
+<p>改名不是改个标题那么简单。整个仓库里 <code>PCBox</code> 出现了 440 次，分布在 59 个文件里：</p>
+
+<table>
+<tr><th>位置</th><th>改动</th></tr>
+<tr><td>CMake 目标</td><td><code>project(PCBox)</code> → <code>LegendBox</code>，产物变成 <code>LegendBox.exe</code></td></tr>
+<tr><td>版本资源</td><td>ProductName / FileDescription / OriginalFilename 全换</td></tr>
+<tr><td>桌面集成</td><td><code>net.pcbox.PCBox</code> → <code>net.legendbox.LegendBox</code></td></tr>
+<tr><td>翻译文件</td><td><code>pcbox_*.qm</code> → <code>legendbox_*.qm</code>（30 种语言）</td></tr>
+<tr><td>配置文件</td><td><code>86box_global.cfg</code> → <code>legendbox_global.cfg</code></td></tr>
+<tr><td>RPM spec</td><td>文件改名 + 描述重写</td></tr>
+</table>
+
+<h2>一个踩过的坑</h2>
+
+<p>批量替换差点把项目搞崩。第一次替换之后编译失败，报错说找不到 <code>QMvent</code>。</p>
+
+<p>翻了半天才发现——<code>QEvent</code> 里的 <code>E</code> 被吃掉了。
+替换脚本在处理 <code>PCBox → LegendBox</code> 的时候，某些字符在传输过程中丢了，
+把文件里所有 <code>E</code> 都改成了 <code>M</code>：</p>
+
+<pre><code>-#    ifdef EVDEV_INPUT
++#    ifdef MVDMV_INPUT
+
+-plus</code></pre>
+
+<p>最稳妥的修法是<strong>只替换确切的 <code>PCBox</code> / <code>pcbox</code> / <code>PCBOX</code>，
+用字符串而不是正则</strong>，替换完再逐文件 diff 检查。手工扫了 59 个文件才清理干净。</p>
+
+<h2>一条线</h2>
+
+<p>回头看这几天做的事，其实是同一条线：</p>
+
+<ol>
+<li><strong>改名</strong> —— 从 PCBox 到 LegendBox，让项目有自己的身份</li>
+<li><strong>组织形象</strong> —— <code>U Ɔ S</code> 的标志，WanliuStudios</li>
+<li><strong>ROM 仓库</strong> —— 1332 个文件，公开供人下载</li>
+<li><strong>第一台 LEGEND 机器跑起来</strong> —— L-I845Q，Pentium 4 1.6 GHz</li>
+<li><strong>这个博客</strong> —— 把过程记下来</li>
+</ol>
+
+<p>还没有做完的，是把 i810T 那台开天 2080 也跑起来。
+它停在 POST 码 C5，需要按 Intel 82810 Datasheet 重写芯片组。
+下次继续。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
