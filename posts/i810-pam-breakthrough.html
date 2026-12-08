@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>越过 C5：i810 的 PAM 寄存器 — WanliuStudios</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>越过 C5：i810 的 PAM 寄存器</h1>
+<div class="meta">2026-12-08 · LegendBox 开发笔记</div>
+
+<p>开天 2080 那台机器卡在 POST 码 <code>C5</code> 已经很久了。
+昨天终于挪动了几个码——从 C5 走到了 <code>41</code>，进了 Award 的 BootBlock。</p>
+
+<p>虽然离"能开机"还有距离，但这台机器第一次有了<strong>反馈</strong>，
+而不是无声地死在某个循环里。</p>
+
+<h2>回头看 C5</h2>
+
+<p>C5 是 Award BIOS 做 shadow copy 的阶段：把 ROM 里的代码拷贝到
+<code>E0000-FFFFF</code> 的 RAM 里，好让后续执行快一点。</p>
+
+<p>要往那段地址写东西，得先让芯片组把那儿映射成可写的 DRAM。
+控制这件事的寄存器叫 <strong>PAM</strong>（Programmable Attribute Map）。</p>
+
+<blockquote>问题在于：PAM 在哪，取决于芯片组。</blockquote>
+
+<h2>寄存器位置对不上</h2>
+
+<table>
+<tr><th>芯片组</th><th>PAM 位置</th><th>粒度</th></tr>
+<tr><td>Intel i815EP</td><td><code>0x59</code> - <code>0x5D</code></td><td>16 KB</td></tr>
+<tr><td><strong>Intel 82810 (i810)</strong></td><td><strong><code>0x51</code></strong></td><td><strong>64 KB</strong></td></tr>
+</table>
+
+<p>而这个项目里的 <code>src/chipset/intel_810.c</code>，
+是从 i815EP 的实现整个搬过来的——结构体都还叫 <code>intel_815ep_t</code>。</p>
+
+<p>所以当 BIOS 往 <code>0x51</code> 写 PAM 值时，代码把它当成了
+AGP 控制位，只保留了一个 bit：</p>
+
+<pre><code>case 0x51:
+    dev->pci_conf[addr] = val & 2;   // Brute force to AGP Mode
+    break;</code></pre>
+
+<p>内存映射一个字节都没动。BIOS 写完 shadow，回头一校验，发现内容没变，
+于是重试，再失败，再重试——最后放弃。</p>
+
+<h2>试错三次</h2>
+
+<table>
+<tr><th>改法</th><th>结果</th></tr>
+<tr><td>不处理 <code>0x51</code></td><td>卡在 C5</td></tr>
+<tr><td><code>0x51</code> 全映射成 DRAM</td><td>卡在 C5</td></tr>
+<tr><td><code>0x51</code> 走 i815 的 <code>intel_pam_recalc</code></td><td>连 POST 都没有</td></tr>
+</table>
+
+<p>第三种最糟——把 <code>0x51</code> 当成 i815 的 PAM 处理，算出来的地址完全错位，
+连 BIOS 初始化都跑不完。</p>
+
+<h2>按 datasheet 实现</h2>
+
+<p>第四次换了思路：不猜，照 Intel 82810 GMCH Datasheet 的编码来。</p>
+
+<p>i810 的 PAM 是一个字节，每个 2 位控制 64 KB：</p>
+
+<table>
+<tr><th>位</th><th>地址段</th></tr>
+<tr><td>7:6</td><td>F0000 - FFFFF</td></tr>
+<tr><td>5:4</td><td>E0000 - EFFFF</td></tr>
+<tr><td>3:2</td><td>D0000 - DFFFF</td></tr>
+<tr><td>1:0</td><td>C0000 - CFFFF</td></tr>
+</table>
+
+<p>每段四种属性：</p>
+
+<table>
+<tr><th>值</th><th>含义</th><th>实现</th></tr>
+<tr><td><code>00</code></td><td>Disabled</td><td>读写都转发到 ICH</td></tr>
+<tr><td><code>01</code></td><td>Read Only</td><td>读走 DRAM，写走 ICH</td></tr>
+<tr><td><code>10</code></td><td>Write Only</td><td>写走 DRAM，读走 ICH</td></tr>
+<tr><td><code>11</code></td><td>Read/Write</td><td>读写都走 DRAM</td></tr>
+</table>
+
+<p>对应到 86Box 的 API 就是 <code>mem_set_mem_state_both()</code>：</p>
+
+<pre><code>/* Seg_F: F0000-FFFFF */
+switch ((val &gt;&gt; 6) &amp; 0x03) {
+    case 0x01:  /* Read Only */
+        mem_set_mem_state_both(0xf0000, 0x10000,
+            MEM_READ_INTERNAL | MEM_WRITE_EXTANY);
+        break;
+    case 0x02:  /* Write Only */
+        mem_set_mem_state_both(0xf0000, 0x10000,
+            MEM_READ_EXTANY | MEM_WRITE_INTERNAL);
+        break;
+    case 0x03:  /* Read/Write */
+        mem_set_mem_state_both(0xf0000, 0x10000,
+            MEM_READ_INTERNAL | MEM_WRITE_INTERNAL);
+        break;
+    default:    /* Disabled */
+        mem_set_mem_state_both(0xf0000, 0x10000,
+            MEM_READ_EXTANY | MEM_WRITE_EXTANY);
+        break;
+}</code></pre>
+
+<p>四个段照同样的方式处理，最后 <code>flushmmucache_nopc()</code> 让新的映射生效。</p>
+
+<p>原来的 i815 版本改名成 <code>intel_815ep_pam_recalc</code>，留给
+<code>0x59-0x5F</code> 那个分支用——两种芯片组的实现并存，不再互相干扰。</p>
+
+<h2>结果</h2>
+
+<p>改完编译，启动，POST 卡从 <code>C5</code> 跳到了 <code>41</code>：</p>
+
+<pre><code>Award BootBlock BIOS v1.0
+Copyright (c) 2000, Award Software, Inc.
+
+BIOS ROM checksum error
+Keyboard controller error
+Detecting floppy drive A media...</code></pre>
+
+<p>这不是成功，但性质变了——之前是<strong>死循环</strong>，现在是
+<strong>有明确错误信息的失败</strong>。能读错误，就离修好不远。</p>
+
+<h2>还没解决的</h2>
+
+<p>BootBlock 报了两个错误：</p>
+
+<ol>
+<li><code>BIOS ROM checksum error</code> —— BIOS 校验和不对，
+   可能是加载地址或者映射范围还有问题</li>
+<li><code>Keyboard controller error</code> —— KBC 没初始化好</li>
+</ol>
+
+<p>按 Award 的流程，BootBlock 会去校验 <code>F0000-FFFFF</code> 这 64 KB。
+如果那段的映射还是不对，或者加载的偏移有偏差，校验就过不去。</p>
+
+<p>下一步从这里查。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
