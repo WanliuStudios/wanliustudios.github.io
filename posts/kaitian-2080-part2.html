@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>开天 2080 续：官方规格、4GB 窗口，和一条找不到调用者的错误信息 — WanliuStudios</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>开天 2080 续：官方规格、4GB 窗口，和一条找不到调用者的错误信息</h1>
+<div class="meta">2026-12-12 · LegendBox 开发笔记</div>
+
+<p>上一篇写到这台机器卡在 BootBlock 的 ROM 校验。之后又挖了三层，每一层都把问题
+问得更准一点，但还没到底。</p>
+
+<h2>一、官方规格：两处猜测被证实</h2>
+
+<p>技嘉官网对机房 IP 是整段拒绝的 —— 连首页都返回 Akamai 的
+<code>Access Denied</code>，换香港节点也一样。最后是从存档和几个区域站的规格摘要里
+拼出来的（零售版 <code>GA-6IWMT</code>，跟这块 OEM 板 <code>GA-6IWMI</code> 是同一块）：</p>
+
+<pre><code>Chipset:
+  - Intel 82810E HOST / AGP / SDRAM Controller
+  - FW82801BA (ICH2)
+  - Winbond W83627HF Super I/O and health chip
+  - Build-in RTL8101L</code></pre>
+
+<p>这一下解决了两处此前的猜测：</p>
+
+<table>
+<tr><th>部件</th><th>之前</th><th>官方规格</th></tr>
+<tr><td>Super I/O</td><td><code>fdc37c93x</code>（猜的）</td><td><strong>W83627HF</strong></td></tr>
+<tr><td>南桥</td><td><strong>根本没加</strong></td><td><strong>FW82801BA (ICH2)</strong></td></tr>
+</table>
+
+<p>而且它跟反汇编完全咬合 —— BootBlock 一上电就往 <code>0x2E/0x2F</code> 写 72 字节
+寄存器，那正是 W83627HF 的 LPC 配置口。</p>
+
+<h2>二、ROM 到底映射在哪</h2>
+
+<p>用 GDB 直接读内存跟镜像逐字节比对，结果很意外：</p>
+
+<table>
+<tr><th>地址</th><th>读到</th><th>文件里应该是</th></tr>
+<tr><td><code>0x80000</code></td><td>全 <code>00</code>（RAM）</td><td><code>49 4D 44 24</code>（<code>IMD$</code>）</td></tr>
+<tr><td><code>0xE0000</code> / <code>0xF0000</code> / <code>0xFFFF0</code></td><td>与文件一致</td><td>✅</td></tr>
+<tr><td><strong><code>0xFFF80000</code></strong></td><td><code>49 4D 44 24 20 00 51 00</code></td><td><strong>文件开头</strong> ✅</td></tr>
+</table>
+
+<p>翻 <code>sst_flash.c</code> 才明白为什么：</p>
+
+<pre><code>if (base &gt;= 0xe0000)                 // 低地址只映射 E0000 以上
+    mem_mapping_add(...base...);
+mem_mapping_add(&amp;mapping_h[i], base | 0xfff00000, ...);   // 每块都映射到 4GB 顶部</code></pre>
+
+<p>也就是说：<strong>低 128 KB 到 896 KB 那一段在低地址读不到，整个 512 KB 只能通过
+<code>0xFFF80000</code> 这个窗口读。</strong></p>
+
+<p>顺手还纠正了一个误解：Flash 器件的内容是先从 <code>rom[]</code> 拷贝进去的，
+所以并不一定要准备 NVR 目录下的 <code>.bin</code>。</p>
+
+<h2>三、一条找不到调用者的错误信息</h2>
+
+<p>按理说映射通了，校验就该过。但它还是报 <code>BIOS ROM checksum error</code>。</p>
+
+<p>于是我试着定位打印这条消息的代码：</p>
+
+<ul>
+<li>字符串 <code>BIOS ROM</code> 在整个 512 KB 里只有一份，在 <code>0x7FBA0</code></li>
+<li>打印它的例程在 bootblock 偏移 <code>0x1963</code>（<code>lea 0xFBA0</code> + <code>call 0x1AD7</code>）</li>
+<li><strong>但全片搜索不到任何 <code>call</code>、<code>jmp</code>、<code>push</code>，
+甚至没有一个数据指针指向 <code>0x1963</code></strong></li>
+</ul>
+
+<p>一段没人调用的代码，不可能打出屏幕上的字。</p>
+
+<p>所以那行字应该来自<strong>解压后的主 BIOS</strong> —— BootBlock 会把主块解压到段
+<code>0x2000</code>，那里有一份自己的消息表。压缩数据里搜不到明文，也就顺理成章了。</p>
+
+<h2>下一步</h2>
+
+<p>dump <code>0x20000-0x30000</code> 的解压结果，在解压后的代码里找校验循环。</p>
+
+<p>这次至少把范围从「整个 512 KB 的压缩镜像」缩到了「128 KB 的解压代码」。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
