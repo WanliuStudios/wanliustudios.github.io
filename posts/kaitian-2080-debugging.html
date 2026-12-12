@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>越过 C5 之后：Kaitian 2080 排障记 — WanliuStudios</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>越过 C5 之后：Kaitian 2080 排障记</h1>
+<div class="meta">2026-12-12 · LegendBox 开发笔记</div>
+
+<p>这台「联想开天 2080」在 LegendBox 里卡了很久。久到我们已经习惯叫它
+「那个过不去 C5 的机器」。</p>
+
+<p>这一轮它终于动了 —— 虽然还没能开机，但卡的东西换了三次，每次都比上一次更接近真相。</p>
+
+<h2>先说这份 ROM 是从哪来的</h2>
+
+<p>它不是从联想官网下的。是贴吧上一个叫 <strong>一谈</strong> 的人给的。</p>
+
+<p>2026 年 9 月，在 <code>windows98吧</code> 发了个求助帖《谁有老联想（legend）的rom文件》，
+第 5 楼，一谈直接贴了个百度网盘链接，密码都没藏：</p>
+
+<pre><code>1hAy9VMPReDpfD3xfgy2-Kw    密码 715d</code></pre>
+
+<p>网盘里有两个包：<code>l-i845q p7bv v3.0</code> 和 <code>ga-6iwml（代工）</code>。
+后者就是这台机器的 BIOS。</p>
+
+<p>他说了两句话，后来证明都很关键：</p>
+
+<blockquote>
+「第一个不是，<strong>代工的是工控机可以试一下</strong>」<br>
+「第一个是 478 接口。<strong>代工的 370 接口，上图拉丁 CPU 的</strong>」
+</blockquote>
+
+<p>所以这不是零售板，是技嘉给联想/OEM 做的<b>工控机主板</b>，出厂时插的是图拉丁核心的 CPU。
+BIOS 里那个 <code>IMD$</code> 头和 <code>LEGEND Dragon</code> 签名，就是 OEM 定制的痕迹。</p>
+
+<p>而这份镜像是<strong>从一台真机上 dump 出来的</strong> —— 这条信息后来推翻了我们
+「镜像可能坏了」的判断。</p>
+
+<h2>第一仗：PAM 在 0x51，不在 0x59</h2>
+
+<p>C5 是 Award BIOS 做 shadow copy 的阶段：把 ROM 里的代码拷到
+<code>E0000-FFFFF</code> 的 RAM 里。要能写进去，得先让芯片组把那段映射成 DRAM。</p>
+
+<p>控制这件事的寄存器叫 PAM（Programmable Attribute Map）。问题是：PAM 在哪，
+取决于芯片组。</p>
+
+<table>
+<tr><th>芯片组</th><th>PAM 位置</th><th>粒度</th></tr>
+<tr><td>Intel i815EP</td><td><code>0x59</code>–<code>0x5D</code></td><td>16 KB</td></tr>
+<tr><td><strong>Intel 82810 (i810)</strong></td><td><strong><code>0x51</code></strong></td><td><strong>64 KB</strong></td></tr>
+</table>
+
+<p>而项目里的 <code>intel_810.c</code> 是从 i815EP 整个搬过来的 —— 结构体都还叫
+<code>intel_815ep_t</code>。BIOS 往 <code>0x51</code> 写 PAM 值的时候，代码把它当成了
+AGP 控制位，内存映射一个字节都没动。</p>
+
+<p>按 82810 datasheet 重写之后，POST 从 <code>C5</code> 走到了 <code>41</code>。</p>
+
+<h2>第二仗：这台机器居然没有南桥</h2>
+
+<p>过了 C5 之后画面还是黑的。翻 <code>init</code> 才发现问题有多离谱：</p>
+
+<pre><code>pci_register_slot(0x1f, PCI_CARD_SOUTHBRIDGE, …);   /* 注册了槽位 */
+device_add(&intel_810_device);
+device_add(&fdc37c93x_device);        /* 只有 Super I/O */
+device_add(&bochs_svga_device);</code></pre>
+
+<p><strong>PCI 0x1F 的槽位注册了，但从来没有 <code>device_add</code> 任何南桥。</strong>
+也就是说这台"电脑"没有 IDE、没有 USB、没有 SMBus、没有 PCI-ISA 桥。</p>
+
+<p>补上 ICH2 之后，BootBlock 终于能把字打到屏幕上了 —— 之前是全黑。</p>
+
+<h2>踩的坑：86Box 的 Flash 器件不是「补全硬件」</h2>
+
+<p>我以为没有 Flash 器件是个缺陷，就顺手加了个 <code>sst_flash_49lf004</code>。</p>
+
+<p>结果看源码才发现它的 <code>init</code> 是这么写的：</p>
+
+<pre><code>mem_mapping_disable(&amp;bios_mapping);       /* 关掉 ROM 映射 */
+mem_mapping_disable(&amp;bios_high_mapping);
+dev-&gt;array = calloc(1, biosmask + 1);
+memset(dev-&gt;array, 0xff, biosmask + 1);   /* 先填成全 FF */
+fp = nvr_fopen(&quot;&lt;NVR名&gt;.bin&quot;, &quot;rb&quot;);      /* 从 NVR 目录读独立文件 */</code></pre>
+
+<p>它不是"给 BIOS 加个存储芯片"，而是<strong>接管 BIOS 存储</strong>：关掉原来的 ROM 映射，
+从 NVR 目录下的另一个 <code>.bin</code> 里读内容。那个文件不存在，BIOS 就变成空白。</p>
+
+<p>换句话说，加 Flash 器件不是补全，是换源。这一条记下来了。</p>
+
+<h2>还卡在哪</h2>
+
+<p>现在的状态：POST 卡在 <code>41</code>，屏幕显示</p>
+
+<pre><code>Award BootBlock BIOS v1.0
+BIOS ROM checksum error
+Detecting floppy drive A media…</code></pre>
+
+<p>BootBlock 判定主 BIOS 的 ROM 校验失败，进了恢复模式，等一张永远不会出现的软驱。</p>
+
+<p>试过并排除的：</p>
+
+<table>
+<tr><th>尝试</th><th>结果</th></tr>
+<tr><td>换另一份 Gigabyte 备份镜像</td><td>同样报错</td></tr>
+<tr><td>把 <code>IMD$</code> 头抹成 <code>0xFF</code></td><td>不变</td></tr>
+<tr><td>调末字节让整片 8 位和为 0</td><td>不变 —— 说明校验不是简单累加</td></tr>
+<tr><td>256K@<code>0xC0000</code> / 384K@<code>0xA0000</code> / 512K@<code>0x80000</code></td><td>算术可证三者对 <code>≥0xC0000</code> 完全等价，全部无效</td></tr>
+</table>
+
+<p>所以下一步不该再猜了：<strong>把 BootBlock 里那段校验代码反汇编出来</strong>，
+入口在 <code>F000:E000</code>，镜像偏移 <code>0x7E000</code>，直接看它校验哪个区间、跟哪里的值比。</p>
+
+<h2>一点感想</h2>
+
+<p>这次最有用的一句话，是贴吧用户随口说的「代工的是工控机」。</p>
+
+<p>它一句话解释了为什么这份 BIOS 有 OEM 头、为什么不认标准流程、为什么
+check 不过 —— 因为它压根不是给零售主板用的镜像。</p>
+
+<p>文档和代码都能查，但有些信息只存在于别人随手的一句回复里。
+这也是为什么这个项目要把 ROM 的来源记进仓库。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
