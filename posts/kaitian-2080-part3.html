@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>开天 2080 第三篇：一个标志位，和一块空着的 64KB — WanliuStudios</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.8; color:#16181d; background:#fff; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:760px; margin:0 auto; padding:40px 24px 80px; }
+.back { font-size:.88rem; color:#6b7280; text-decoration:none; }
+.back:hover { color:#1E6FD9; }
+h1 { font-size:1.6rem; margin:20px 0 8px; line-height:1.4; }
+.meta { color:#6b7280; font-size:.85rem; margin-bottom:32px; padding-bottom:20px; border-bottom:1px solid #e5e7eb; }
+h2 { font-size:1.15rem; margin:36px 0 14px; }
+h3 { font-size:1rem; margin:26px 0 10px; }
+p { margin:14px 0; }
+code { background:#f3f4f6; padding:2px 6px; border-radius:4px; font-size:.88em;
+  font-family:"Cascadia Code","Consolas",monospace; }
+pre { background:#1e2229; color:#dfe3ea; padding:16px 18px; border-radius:8px; overflow-x:auto;
+  font-size:.84rem; line-height:1.6; }
+pre code { background:none; padding:0; color:inherit; }
+table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.9rem; }
+th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #e5e7eb; }
+th { background:#f7f8fa; font-weight:600; }
+blockquote { margin:18px 0; padding:12px 18px; border-left:3px solid #1E6FD9; background:#f7f8fa; color:#4b5563; }
+a { color:#1E6FD9; }
+hr { border:none; border-top:1px solid #e5e7eb; margin:36px 0; }
+@media (prefers-color-scheme: dark) {
+  body { background:#0f1115; color:#e8eaf0; }
+  code { background:#262a32; }
+  th { background:#181b21; }
+  th, td, .meta, hr { border-color:#262a32; }
+  blockquote { background:#181b21; color:#9aa3b2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="../index.html">← 返回首页</a>
+
+<h1>开天 2080 第三篇：一个标志位，和一块空着的 64KB</h1>
+<div class="meta">2026-12-12 · LegendBox 开发笔记</div>
+
+<p>上一篇结尾画了个黑屏。这一篇从那个黑屏一路挖到了根因 —— 而且中间推翻了好几个
+我自己先前下的结论。</p>
+
+<h2>一、先抓 CPU 到底在干什么</h2>
+
+<p>最开始的判断是「卡在 POST 码 C0」。但把 CPU 时间一量：三秒里跑了三秒，
+<strong>满载</strong>，根本不是卡住。</p>
+
+<p>再用调试桩读寄存器：</p>
+
+<pre><code>CR0 = 0x10        ← PE 位是 0，实模式
+CS  = 0x0001
+EIP = 0x6AC1</code></pre>
+
+<p>实模式下 <code>CS=1</code> 就是段值，线性地址等于 <code>0x06AD1</code>。
+而把 64 KB 低内存 dump 下来一看 —— <strong>那个地址在一片零里</strong>。</p>
+
+<h2>二、不是「在零上爬」，是异常死循环</h2>
+
+<p>在 <code>x86_int</code> 里加了行日志，把所有中断记录下来。抓到的序列是：</p>
+
+<pre><code>[INT] 00 at 0000:0CFD -&gt; 0000:0000
+opcode ff fetchdat 00ffffff
+[INT] 06 at 0000:8000 -&gt; 0000:0000
+opcode ff fetchdat 00ffffff
+...</code></pre>
+
+<p>翻译一下：撞上了非法指令，触发 <code>INT 06</code>；但<strong>中断向量表根本还没建</strong>，
+向量 0 指向 <code>0000:0000</code>，跳过去又是无效内存，再触发，<strong>无限循环</strong>。</p>
+
+<p>再 dump 一次低内存，分布很清楚：</p>
+
+<table>
+<tr><th>区域</th><th>内容</th></tr>
+<tr><td><code>0x0000-0x7FFF</code></td><td>几乎全零 —— <strong>IVT 没建</strong></td></tr>
+<tr><td><code>0x8000-0xFFFF</code></td><td>整片 <code>FF</code></td></tr>
+</table>
+
+<h2>三、一个标志位：机型描述写错了</h2>
+
+<p>顺着复位处理的汇编往下看，发现两条分支：</p>
+
+<pre><code>1F474: in al,0x64          ; 键盘控制器状态
+1F476: test al,4           ; bit2 = 电池测试完成
+1F478: jne 0x1F48C         ; 已就绪 → 走这条
+1F47A: ...                 ; 没就绪 → 走另一条</code></pre>
+
+<p>我们这机器永远走的是下面那条。查原因，在键盘控制器初始化里：</p>
+
+<pre><code>dev-&gt;p2 = 0xcd;                    // bit2 = 1，已置位
+if (machine_has_flags_ex(MACHINE_PS2_KBC)) {
+    write_p2(dev, 0x4b);           // 0x4B = 0100 1011，bit2 被清掉
+} else {
+    write_p2(dev, 0x8f);           // bit2 保留
+}</code></pre>
+
+<p>而机型表里写的是 <code>MACHINE_PS2_NOISA</code> —— <strong>它包含 <code>MACHINE_PS2_KBC</code></strong>。
+可这块板真机是<strong>带 ISA 槽的</strong>（淘宝拆机货的标题直接写着「带 ISA 黑槽」），
+本来就不该挂 PS/2 那套标志。</p>
+
+<p>改成 <code>MACHINE_AT</code> 之后，POST 从「停在 C0」变成「重走一遍到 C5」，
+最终跑进了<strong>解压镜像的段</strong>而不是 BootBlock 本体。</p>
+
+<h2>四、一块空着的 64 KB</h2>
+
+<p>最后一步是把汇编挖到底。主 BIOS 里有这么一段：</p>
+
+<pre><code>d04: call 0x764
+
+764: push cs
+765: push 0x770
+768: push 0xE764
+76b: ljmp $0xE000,$0x8000     ← 跳到物理 0xE8000
+770: ret</code></pre>
+
+<p>所谓 <code>call</code> 其实是一次远跳请求 —— BIOS 要执行
+<strong><code>E000:8000</code>，也就是物理 <code>0xE8000</code></strong>。</p>
+
+<p>而内存实测：</p>
+
+<table>
+<tr><th>地址</th><th>内容</th></tr>
+<tr><td><code>0xE0000</code></td><td><strong>全 FF，空的</strong></td></tr>
+<tr><td><code>0xF0000</code></td><td>部分有内容</td></tr>
+<tr><td><code>0xF8000</code></td><td>有代码 ✅</td></tr>
+</table>
+
+<p>影子拷贝只铺了 <code>0xF0000</code> 往上，<strong><code>0xE0000</code> 那整块 64 KB 是空的</strong>。
+BIOS 跳进去执行 <code>FF</code>，于是就有了第二节那个异常死循环。</p>
+
+<h2>五、推翻自己两次</h2>
+
+<p>这一路上有两个判断是错的，值得记下来：</p>
+
+<ol>
+<li><strong>以为改 ROM 有效</strong> —— 在 BootBlock 补丁处插了个 POST 码探针，
+结果卡上根本没有出现那个值。<strong>那段补丁从来没被执行过。</strong>
+之前所有「改了就有效果」的观察，其实都来自别的地方。</li>
+<li><strong>以为 <code>0x4D0/0x4D1</code> 是这块板的自定义端口</strong> —— 其实就是两个 PIC 的
+<code>ELCR</code>（边缘/电平触发寄存器），而且一直是启用的、工作正常的。</li>
+</ol>
+
+<h2>现状</h2>
+
+<p>根因清楚了：<strong>主 BIOS 的 <code>0x18000-0x1FFFF</code> 段没有铺到 <code>0xE8000</code></strong>。</p>
+
+<p>剩下的工作是让那段影子拷贝真正跑起来 —— 这需要先搞清楚 BootBlock 到底走的哪条路径。
+不过至少现在不再是「黑屏，不知道卡在哪」，而是「知道它缺了哪一块」。</p>
+
+<hr>
+<p><a class="back" href="../index.html">← 返回首页</a></p>
+</div>
+</body>
+</html>
